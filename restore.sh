@@ -8,7 +8,9 @@
 #   1. Logs in to GitHub if needed (one browser authorize tap)
 #   2. Downloads the latest daily backup release from the PRIVATE
 #      kshahriar333/antigem-backup repo
-#   3. Extracts it, clones the freellmapi repo from the bundle
+#   3. Extracts it, clones the freellmapi repo from the bundle, then
+#      overlays freellmapi-working-tree.tar.gz (modified + untracked
+#      files that were never committed at backup time)
 #   4. Restores DB + encryption key, custom commands, memory, and the
 #      home/ config mirror (Codex, Claude Code, Antigravity, OpenCode,
 #      gh, skills, plugins manifests)
@@ -65,6 +67,7 @@ tar -xzf "$TARBALL" -C "$PKG" || die "Extract fail hoise."
 if [ "$DRY" = "1" ]; then
   log "DRY-RUN — niche ja ja hoto (ekhon kichui change kori nai):"
   echo "  git clone $PKG/freellmapi.bundle \$HOME/freellmapi"
+  echo "  tar -xzf freellmapi-working-tree.tar.gz (thakle) clone-er upor overlay"
   echo "  cp freeapi.db + .encryption-key -> freellmapi/server/data/"
   echo "  cp opencode-commands -> ~/.config/opencode/commands/"
   echo "  cp antigem-memory -> ~/.antigem/memory/"
@@ -81,6 +84,13 @@ if [ -d "$HOME/freellmapi" ]; then
 fi
 git clone -q "$PKG/freellmapi.bundle" "$HOME/freellmapi" || die "Git clone fail hoise."
 log "Repo clone done"
+
+# 4b. Working-tree overlay: backup-time er uncommitted + untracked file
+#     gulo (bundle-e thake na). Thakle clone-er upor extract koro.
+if [ -f "$PKG/freellmapi-working-tree.tar.gz" ]; then
+  tar -xzf "$PKG/freellmapi-working-tree.tar.gz" -C "$HOME/freellmapi" || die "Working tree extract fail hoise."
+  log "Working tree restored (uncommitted + untracked file shoho)"
+fi
 
 # --- 5. DB + encryption key (duita ekshathe) --------------------------------
 mkdir -p "$HOME/freellmapi/server/data"
@@ -99,12 +109,17 @@ log "Commands, memory, Codex/Claude/Antigravity/OpenCode configs restored"
 # Live DB replace kora risky jodi app cholche; busy hole pending file rakhi.
 mkdir -p "$HOME/.local/share/opencode"
 DEST_DB="$HOME/.local/share/opencode/opencode.db"
-if command -v fuser >/dev/null 2>&1 && fuser "$DEST_DB" >/dev/null 2>&1; then
-  cp "$PKG/opencode.db" "$DEST_DB.pending"
+# Newer backups carry opencode.db only inside the home mirror.
+SRC_DB="$PKG/opencode.db"
+[ -f "$SRC_DB" ] || SRC_DB="$PKG/home/.local/share/opencode/opencode.db"
+if [ ! -f "$SRC_DB" ]; then
+  log "WARN: backup-e opencode.db pawa jay nai — automations abar banate hobe (antigem-automations.json dekho)"
+elif command -v fuser >/dev/null 2>&1 && fuser "$DEST_DB" >/dev/null 2>&1; then
+  cp "$SRC_DB" "$DEST_DB.pending"
   log "APP CHOLCHE — opencode.db swap deferred. AntiGem bondho kore ei command ta dio:"
   echo "  mv $DEST_DB.pending $DEST_DB"
 else
-  cp "$PKG/opencode.db" "$DEST_DB"
+  cp "$SRC_DB" "$DEST_DB"
   log "OpenCode DB restored (automations + connections)"
 fi
 
